@@ -10,7 +10,9 @@ export default defineConfig({
     proxy: {
       '/user': { target: 'http://localhost:3000', changeOrigin: true },
       '/devices': { target: 'http://localhost:3000', changeOrigin: true },
-      '/app_name': { target: 'http://localhost:3000', changeOrigin: true },
+      '/areas': { target: 'http://localhost:3000', changeOrigin: true },
+      '/alerts': { target: 'http://localhost:3000', changeOrigin: true },
+      '/settings': { target: 'http://localhost:3000', changeOrigin: true },
       '/test': { target: 'http://localhost:3000', changeOrigin: true },
     },
   },

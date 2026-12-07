@@ -18,7 +18,9 @@
     // Catálogo de permisos a mostrar uno por uno en el form de edición.
     const PERMISSION_DEFS = [
         { bit: PERMISSIONS.MANAGE_USERS, label: 'Gestionar usuarios' },
-        { bit: PERMISSIONS.VIEW_DEVICES, label: 'Ver equipos' }
+        { bit: PERMISSIONS.VIEW_DEVICES, label: 'Ver equipos' },
+        { bit: PERMISSIONS.MANAGE_DEVICES, label: 'Gestionar equipos' },
+        { bit: PERMISSIONS.ADMIN, label: 'Administración' }
     ];
 
     $: appName = $APP_NAME;
@@ -282,9 +284,11 @@
                                     <div class="flex flex-col gap-1 bg-slate-100 p-3 rounded-md">
                                         <span class="font-semibold text-sm border-b border-gray-300 pb-1">Permisos</span>
                                         {#each PERMISSION_DEFS as perm}
-                                        <label class="flex items-center justify-between gap-4 text-sm py-1 {user.id === currentUser?.userId ? 'opacity-40' : ''}">
+                                        <!-- Solo "Gestionar usuarios" es intocable sobre uno mismo (el back lo exige);
+                                             el resto de los permisos sí se pueden autootorgar/sacar. -->
+                                        <label class="flex items-center justify-between gap-4 text-sm py-1 {user.id === currentUser?.userId && perm.bit === PERMISSIONS.MANAGE_USERS ? 'opacity-40' : ''}">
                                             <span>{perm.label}</span>
-                                            <select bind:value={form.permissions[perm.bit]} disabled={user.id === currentUser?.userId} class="px-2 py-1 rounded-md border border-gray-300">
+                                            <select bind:value={form.permissions[perm.bit]} disabled={user.id === currentUser?.userId && perm.bit === PERMISSIONS.MANAGE_USERS} class="px-2 py-1 rounded-md border border-gray-300">
                                                 <option value={false}>No</option>
                                                 <option value={true}>Sí</option>
                                             </select>

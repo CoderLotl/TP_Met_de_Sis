@@ -144,7 +144,9 @@ export class Heartbeat
                 {
                     console.log('Server is up and running.');
                 }
-            }            
+
+                await delay(1000);
+            }
         }while(true);
     }
 }

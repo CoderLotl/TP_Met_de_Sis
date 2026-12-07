@@ -4,6 +4,9 @@ import { MainManager } from '../managers/MainManager.js';
 import { DevicesManager } from '../managers/DevicesManager.js';
 import { SessionsManager } from '../managers/SessionsManager.js';
 import { UsersManager } from '../managers/UsersManager.js';
+import { AreasManager } from '../managers/AreasManager.js';
+import { AlertsManager } from '../managers/AlertsManager.js';
+import { SettingsManager } from '../managers/SettingsManager.js';
 import { requireAuth, requirePermission, logAction } from '../middlewares/AuthMiddleware.js';
 import { PERMISSIONS } from '../constants/Permissions.js';
 
@@ -21,9 +24,15 @@ router.get('/', (req, res) =>
     return MainManager.ReturnToFront(req, res);
 });
 
-router.get('/app_name', (req, res) =>
+// Público: hace falta mostrar nombre/favicon antes de loguearse (ver Login.svelte).
+router.get('/settings', (req, res) =>
 {
-    return ResponseManager.ReturnResponse(req, res, 'Monitor de Equipos');
+    return SettingsManager.getSettings(req, res);
+});
+
+router.patch('/settings', requireAuth(sessionsManager), requirePermission(PERMISSIONS.ADMIN), logAction, (req, res) =>
+{
+    return SettingsManager.updateSettings(req, res);
 });
 
 // --- /user ---
@@ -83,7 +92,70 @@ devicesRouter.get('/', requireAuth(sessionsManager), requirePermission(PERMISSIO
     return devicesManager.getDevicesData(req, res);
 });
 
+// Lectura con VIEW_DEVICES (como el resto de los GET de este archivo) — así
+// cualquiera que vea el dashboard puede saber si el registro está pausado,
+// no solo quien tiene ADMIN. Cambiarlo sí requiere ADMIN (ver el PATCH).
+devicesRouter.get('/listening', requireAuth(sessionsManager), requirePermission(PERMISSIONS.VIEW_DEVICES), (req, res) =>
+{
+    return devicesManager.getListening(req, res);
+});
+
+devicesRouter.patch('/listening', requireAuth(sessionsManager), requirePermission(PERMISSIONS.ADMIN), logAction, (req, res) =>
+{
+    return devicesManager.setListening(req, res);
+});
+
+devicesRouter.post('/', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return devicesManager.createEquipo(req, res);
+});
+
+devicesRouter.patch('/:id', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return devicesManager.updateEquipo(req, res);
+});
+
+devicesRouter.delete('/:id', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return devicesManager.deleteEquipo(req, res);
+});
+
 router.use('/devices', devicesRouter);
+
+// --- /areas ---
+const areasRouter = express.Router();
+
+areasRouter.get('/', requireAuth(sessionsManager), requirePermission(PERMISSIONS.VIEW_DEVICES), (req, res) =>
+{
+    return AreasManager.listAreas(req, res);
+});
+
+areasRouter.post('/', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return AreasManager.createArea(req, res);
+});
+
+areasRouter.patch('/:id', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return AreasManager.updateArea(req, res);
+});
+
+areasRouter.delete('/:id', requireAuth(sessionsManager), requirePermission(PERMISSIONS.MANAGE_DEVICES), logAction, (req, res) =>
+{
+    return AreasManager.deleteArea(req, res);
+});
+
+router.use('/areas', areasRouter);
+
+// --- /alerts ---
+const alertsRouter = express.Router();
+
+alertsRouter.get('/', requireAuth(sessionsManager), requirePermission(PERMISSIONS.VIEW_DEVICES), (req, res) =>
+{
+    return AlertsManager.listAlerts(req, res);
+});
+
+router.use('/alerts', alertsRouter);
 
 // Fallback SPA: cualquier otro GET no capturado arriba sirve el front,
 // para que recargar una ruta profunda (ej. /home) en producción no 404ee.

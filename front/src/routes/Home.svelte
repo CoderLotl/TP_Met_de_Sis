@@ -8,11 +8,12 @@
     import { DataAccessFetch } from '../lib/services/DataAccessFetch.js';
     import { errorMessage, successMessage } from '../lib/services/ToastDialoguer.js';
 
+    import { BOX_SIZE } from '../lib/constants/MapaLayout.js';
+
     import Title from '../components/snippets/Page_Title.svelte';
     import Main from '../components/Main.svelte';
     import Nav from '../components/Nav.svelte';
     import Loading from '../components/snippets/Loading.svelte';
-    import Equipo from '../components/snippets/Equipo.svelte';
 
     const dataAccess = new DataAccessFetch();
     let currentUser = null;
@@ -30,7 +31,18 @@
 
     let timer = null;
     let equipos = [];
+    let areas = [];
+    let listening = true;
     let networkErrorShown = false;
+
+    // Agrupa los equipos configurados por área, en el mismo orden en que vinieron las áreas.
+    $: groupedEquipos = areas.map(area => ({
+        id: area.id,
+        nombre: area.nombre,
+        width: area.width,
+        height: area.height,
+        equipos: equipos.filter(equipo => equipo.areaId === area.id)
+    }));
 
     function formatUptime(totalSeconds)
     {
@@ -71,8 +83,11 @@
         const status = (Date.now() - lastUpdate) < OFFLINE_THRESHOLD_MS ? 'online' : 'offline';
 
         return {
-            nombre: device.name,
+            nombre: device.nombre,
             ip: device.ip,
+            areaId: device.areaId,
+            x: device.x ?? 0,
+            y: device.y ?? 0,
             status,
             uptime: formatUptime(device.uptime),
             resources: {
@@ -83,6 +98,25 @@
             },
             disks: (device.disks ?? []).map(mapDisk)
         };
+    }
+
+    // Detalle que hoy se mostraba en la tarjeta grande, ahora como tooltip del cuadrado.
+    function tooltipFor(equipo)
+    {
+        if(equipo.status !== 'online') return `${equipo.nombre} (${equipo.ip}) — offline`;
+
+        const u = equipo.uptime;
+        const uptimeStr = `${u.hours}h ${u.mins}m ${u.seconds}s`;
+        let lines = [
+            `IP: ${equipo.ip}`,
+            `Uptime: ${uptimeStr}`,
+            `RAM: ${equipo.resources.ram}% (${equipo.resources.ramUsedMB}/${equipo.resources.ramTotalMB} MB)`,
+            `CPU: ${equipo.resources.cpu}%`
+        ];
+
+        equipo.disks.forEach(disk => lines.push(`Disco ${disk.letter}: ${disk.usedGB}/${disk.totalGB} GB`));
+
+        return lines.join('\n');
     }
 
     async function fetchDevices()
@@ -120,6 +154,25 @@
         equipos = devices.map(mapDevice);
     }
 
+    // Se consulta en cada poll junto con /devices — así el cartel de "pausado" se
+    // actualiza solo si alguien lo prende/apaga desde Administración mientras mirás esto.
+    async function fetchListening()
+    {
+        let BACK_PATH_ = get(BACK_PATH);
+        let serverResponse = await dataAccess.getData(`${BACK_PATH_}/devices/listening`);
+
+        if(serverResponse.success)
+        {
+            listening = (await serverResponse.response.json())['response'].listening;
+        }
+    }
+
+    async function poll()
+    {
+        await fetchDevices();
+        await fetchListening();
+    }
+
     function stopPolling()
     {
         if(timer)
@@ -129,6 +182,22 @@
         }
     }
 
+    // Las áreas cambian solo cuando alguien las edita desde el panel de Mapa —
+    // alcanza con traerlas una vez al entrar, no hace falta pollearlas cada 2s.
+    async function fetchAreas()
+    {
+        let BACK_PATH_ = get(BACK_PATH);
+        let serverResponse = await dataAccess.getData(`${BACK_PATH_}/areas`);
+
+        if(!serverResponse.success)
+        {
+            errorMessage(serverResponse.errorMsg);
+            return;
+        }
+
+        areas = (await serverResponse.response.json())['response'];
+    }
+
     onMount(async () =>
     {
         currentUser = await withMinDelay(async () =>
@@ -136,7 +205,8 @@
             let user = await requireAuth();
             if(user)
             {
-                await fetchDevices();
+                await fetchAreas();
+                await poll();
             }
             return user;
         });
@@ -144,7 +214,7 @@
         ready = true;
         if(!currentUser) return;
 
-        timer = setInterval(fetchDevices, POLL_INTERVAL_MS);
+        timer = setInterval(poll, POLL_INTERVAL_MS);
     });
 
     onDestroy(() =>
@@ -165,7 +235,13 @@
 
             <Loading />
 
-            {:else}            
+            {:else}
+
+            {#if !listening}
+            <div class="flex w-full bg-red-600 text-white font-bold rounded-lg p-2 justify-center">
+                ⚠ Monitoreo pausado — el registro de heartbeats está detenido desde Administración.
+            </div>
+            {/if}
 
             <!-- Barra de estados -->
             <div class="flex w-full bg-slate-400 rounded-lg justify-around p-2 font-bold items-center">
@@ -189,11 +265,36 @@
                 </div>
             </div>
 
-            <!-- Display de Equipos -->
-            <div class="flex w-full h-full bg-slate-400 rounded-lg items-start py-8 px-4">
-                {#each equipos as equipo (equipo.nombre)}
+            <!-- Display de Equipos, agrupados por área, en el mismo plano que se arma en /mapa -->
+            <div class="flex flex-col w-full h-full bg-slate-400 rounded-lg py-6 px-4 gap-6 overflow-y-auto">
+                {#each groupedEquipos as grupo (grupo.id)}
 
-                <Equipo {equipo} />
+                <div class="flex flex-col gap-2">
+                    <h2 class="text-lg font-bold text-slate-100">{grupo.nombre}</h2>
+                    {#if grupo.equipos.length === 0}
+                    <p class="text-slate-300 italic">Sin equipos configurados.</p>
+                    {:else}
+                    <div class="relative bg-slate-50 border border-gray-300 rounded-lg overflow-auto"
+                        style="width: 100%; max-width: {grupo.width}px; height: {grupo.height}px; background-image: radial-gradient(circle, #cbd5e1 1px, transparent 1px); background-size: 24px 24px;">
+
+                        {#each grupo.equipos as equipo (equipo.nombre)}
+                        <div title={tooltipFor(equipo)}
+                            style="position: absolute; left: {equipo.x}px; top: {equipo.y}px; width: {BOX_SIZE}px; height: {BOX_SIZE}px;"
+                            class="flex flex-col items-center justify-center gap-1 p-2 rounded-lg shadow-sm text-center
+                                {equipo.status === 'online' ? 'bg-green-100 border-2 border-green-500' : 'bg-red-100 border-2 border-red-400'}">
+                            <span class="font-semibold text-sm leading-tight wrap-break-word">{equipo.nombre}</span>
+                            <span class="flex items-center gap-1 text-xs {equipo.status === 'online' ? 'text-green-700' : 'text-red-600 italic'}">
+                                <span class="relative flex size-2">
+                                    <span class="absolute inline-flex h-full w-full rounded-full opacity-75 {equipo.status === 'online' ? 'bg-green-600 animate-ping' : ''}"></span>
+                                    <span class="relative inline-flex size-2 rounded-full {equipo.status === 'online' ? 'bg-green-600' : 'bg-red-500'}"></span>
+                                </span>
+                                {equipo.status}
+                            </span>
+                        </div>
+                        {/each}
+                    </div>
+                    {/if}
+                </div>
 
                 {/each}
             </div>
